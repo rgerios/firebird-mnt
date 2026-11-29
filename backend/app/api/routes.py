@@ -621,6 +621,33 @@ async def get_host_timeseries(
             sampled_rows = []
 
         points = []
+        # Pad leading null points when history starts after cutoff_time so the X-axis reflects the full selected window
+        if sampled_rows:
+            try:
+                first_dt = datetime.fromisoformat(sampled_rows[0]["sampled_at"])
+                cutoff_dt = now_dt - timedelta(minutes=total_minutes)
+                gap_mins = (first_dt - cutoff_dt).total_seconds() / 60.0
+                if gap_mins > max(5.0, total_minutes * 0.08):
+                    pad_steps = min(12, max(2, int(gap_mins / max(1, total_minutes / num_points))))
+                    step_sec = (first_dt - cutoff_dt).total_seconds() / pad_steps
+                    for p_i in range(pad_steps):
+                        pad_dt = cutoff_dt + timedelta(seconds=p_i * step_sec)
+                        points.append(
+                            {
+                                "sampled_at": pad_dt.isoformat(timespec="seconds"),
+                                "time_label": pad_dt.strftime(fmt_str),
+                                "firebird_rss_mb": None,
+                                "cpu_load_pct": None,
+                                "active_connections": None,
+                                "disk_io_mbps": None,
+                                "transaction_gap": None,
+                                "sweep_gap": None,
+                                "latency_ms": None,
+                            }
+                        )
+            except Exception:
+                pass
+
         for r in sampled_rows:
             try:
                 dt = datetime.fromisoformat(r["sampled_at"])
