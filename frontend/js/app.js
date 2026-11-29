@@ -1744,8 +1744,11 @@ async function runSqlUtilsQuery() {
     });
     const data = await res.json();
     if (!res.ok) {
+      const errMsg = Array.isArray(data.detail)
+        ? data.detail.map((e) => e.msg || JSON.stringify(e)).join(" | ")
+        : data.detail || "Erro na consulta";
       if (statusBar) statusBar.classList.remove("hidden");
-      if (statusText) statusText.innerHTML = `<span class="text-rose-300 font-semibold">${escapeHtml(data.detail || "Erro na consulta")}</span>`;
+      if (statusText) statusText.innerHTML = `<span class="text-rose-300 font-semibold">${escapeHtml(String(errMsg))}</span>`;
       if (tableWrap) tableWrap.classList.add("hidden");
       if (rawEl) rawEl.classList.add("hidden");
       return;
