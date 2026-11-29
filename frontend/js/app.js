@@ -276,7 +276,8 @@ function updateEmptyTelemetryState() {
 }
 
 async function refreshAllData() {
-  await Promise.all([loadStats(), loadHosts(), loadExecutions(), loadDailyReports(), loadSchedules()]);
+  await loadHosts();
+  await Promise.all([loadStats(), loadExecutions(), loadDailyReports(), loadSchedules()]);
 }
 
 // ---------------------------------------------------------------------------
@@ -642,7 +643,7 @@ async function loadDailyReports() {
       document.getElementById("rep-period-badge").textContent = "--";
       const bkpSumEl = document.getElementById("rep-backup-summary");
       const bkpCntEl = document.getElementById("rep-backup-counts");
-      if (bkpSumEl) bkpSumEl.textContent = "Nenhum servidor cadastrado. Cadastre um servidor ou ative o Modo Demonstração.";
+      if (bkpSumEl) bkpSumEl.textContent = "Nenhum servidor cadastrado. Cadastre um servidor real para gerar relatórios.";
       if (bkpCntEl) bkpCntEl.innerHTML = "";
       const tbody = document.getElementById("rep-tables-tbody");
       if (tbody) tbody.innerHTML = "";
@@ -656,6 +657,8 @@ async function loadDailyReports() {
     if (!res.ok) return;
     const reports = await res.json();
     if (!reports.length) {
+      const bkpSumEl = document.getElementById("rep-backup-summary");
+      if (bkpSumEl) bkpSumEl.textContent = "Nenhum relatório diário gerado ainda. Clique em '⚡ Gerar Relatório Agora' ou aguarde às 00:00.";
       const histEl = document.getElementById("rep-history-list");
       if (histEl) histEl.innerHTML = `<div class="p-4 text-center text-slate-500">Nenhum relatório gerado ainda. Clique em "Gerar Relatório Agora" ou aguarde às 00:00.</div>`;
       return;
