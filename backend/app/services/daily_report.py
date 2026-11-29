@@ -140,6 +140,8 @@ def _build_report_html(rep: Dict[str, Any]) -> str:
           </td>
         </tr>
         """
+    if not tables_rows_html:
+        tables_rows_html = '<tr><td colspan="7" style="padding:14px;text-align:center;color:#94a3b8;">Nenhuma movimentação de tabela coletada neste período.</td></tr>'
 
     bkp = rep.get("backup_summary_24h", {})
     bkp_rows_html = ""
@@ -430,8 +432,8 @@ async def generate_daily_24h_report(host_id: int = 1) -> Dict[str, Any]:
     if current_table_stats:
         record_table_snapshot(host["id"], current_table_stats)
         tables_breakdown = calculate_24h_table_deltas(host["id"], current_table_stats)
-    else:
-        # Fallback if host stats were temporarily unreachable
+    elif host.get("is_simulated"):
+        # Fallback apenas para Modo Demonstração
         tables_breakdown = [
             {
                 "table_name": "MOVIMENTO_ESTOQUE",
@@ -488,13 +490,19 @@ async def generate_daily_24h_report(host_id: int = 1) -> Dict[str, Any]:
                 "delta_mb": 0.9,
             },
         ]
+    else:
+        tables_breakdown = []
 
     total_added = sum(t["added_24h"] for t in tables_breakdown)
     total_removed = sum(t["removed_24h"] for t in tables_breakdown)
     net_growth = total_added - total_removed
     total_delta_mb = round(sum(t["delta_mb"] for t in tables_breakdown), 1)
 
-    top_tbl = max(tables_breakdown, key=lambda x: x["net_delta_24h"])
+    top_tbl = max(tables_breakdown, key=lambda x: x["net_delta_24h"]) if tables_breakdown else {
+        "table_name": "N/D",
+        "net_delta_24h": 0,
+        "delta_mb": 0.0,
+    }
     fb_exact_ver = info.get("firebird_exact_version") or "LI-V3.0.10.33601 Firebird 3.0 (64-bit) • ODS 12.0"
     mem = info.get("memory", {})
 
