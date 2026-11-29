@@ -1,25 +1,63 @@
 services:
-  inframgnt:
+  db:
+    image: postgres:16-alpine
+    container_name: firebird-mnt-db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-inframgnt}
+      - POSTGRES_USER=${POSTGRES_USER:-inframgnt}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-VenosanPg@2026}
+      - TZ=${TZ:-America/Sao_Paulo}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-inframgnt} -d ${POSTGRES_DB:-inframgnt}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
     build:
       context: .
       dockerfile: Dockerfile
-    image: firebird-command-center:latest
-    container_name: firebird-command-center
+    image: firebird-command-center-backend:latest
+    container_name: firebird-command-center-backend
     restart: unless-stopped
-    ports:
-      - "${INFRAMGNT_HTTPS_PORT:-8443}:8443"
-      - "${INFRAMGNT_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
     environment:
       - TZ=${TZ:-America/Sao_Paulo}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-inframgnt}:${POSTGRES_PASSWORD:-VenosanPg@2026}@db:5432/${POSTGRES_DB:-inframgnt}
       - INFRAMGNT_ADMIN_USER=${INFRAMGNT_ADMIN_USER:-admin}
       - INFRAMGNT_ADMIN_PASSWORD=${INFRAMGNT_ADMIN_PASSWORD:-Venosan@2026}
       - INFRAMGNT_RO_PASSWORD=${INFRAMGNT_RO_PASSWORD:-VenosanRO@2026}
       - INFRAMGNT_SECRET_KEY=${INFRAMGNT_SECRET_KEY:-venosan-firebird-command-center-secret-key-2026}
     volumes:
-      # Persistência do banco SQLite, séries temporais, logs, certificados TLS e chaves SSH
+      # Persistência de logs, relatórios HTML, staging de backup, certificados e chaves SSH
       - ./backend/data:/app/backend/data
     logging:
       driver: "json-file"
       options:
         max-size: "20m"
         max-file: "5"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: firebird-command-center-frontend:latest
+    container_name: firebird-command-center-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${INFRAMGNT_PORT:-8000}:80"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  pg_data:

@@ -1,10 +1,18 @@
 import json
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+try:
+    import psycopg
+    from psycopg.rows import dict_row
+except ImportError:
+    psycopg = None  # type: ignore
+    dict_row = None  # type: ignore
 
 from app.core.security import hash_password
 
@@ -12,6 +20,56 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = BASE_DIR / "data"
 LOGS_DIR = DATA_DIR / "logs"
 DB_PATH = DATA_DIR / "inframgnt.db"
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+IS_POSTGRES = DATABASE_URL.startswith("postgresql")
+
+
+class _PgCursorWrapper:
+    """Thin wrapper around psycopg cursor providing sqlite3-compatible `?` placeholders and `lastrowid`."""
+
+    def __init__(self, cur: Any) -> None:
+        self._cur = cur
+        self.lastrowid: Optional[int] = None
+
+    def execute(self, sql: str, params: Any = None) -> "_PgCursorWrapper":
+        pg_sql = sql.replace("?", "%s")
+        is_insert = bool(re.match(r"^\s*INSERT\s+INTO\s+", pg_sql, re.IGNORECASE))
+        has_returning = "RETURNING" in pg_sql.upper()
+        if is_insert and not has_returning:
+            pg_sql = pg_sql.rstrip().rstrip(";") + " RETURNING id"
+
+        if params is not None:
+            self._cur.execute(pg_sql, params)
+        else:
+            self._cur.execute(pg_sql)
+
+        if is_insert and not has_returning:
+            row = self._cur.fetchone()
+            self.lastrowid = row["id"] if row and "id" in row else None
+        return self
+
+    def fetchone(self) -> Any:
+        return self._cur.fetchone()
+
+    def fetchall(self) -> Any:
+        return self._cur.fetchall()
+
+
+class _PgConnWrapper:
+    def __init__(self, conn: Any) -> None:
+        self._conn = conn
+
+    def cursor(self) -> _PgCursorWrapper:
+        return _PgCursorWrapper(self._conn.cursor())
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def rollback(self) -> None:
+        self._conn.rollback()
+
+    def close(self) -> None:
+        self._conn.close()
 
 
 def ensure_dirs() -> None:
@@ -22,8 +80,13 @@ def ensure_dirs() -> None:
 @contextmanager
 def get_db():
     ensure_dirs()
-    conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
-    conn.row_factory = sqlite3.Row
+    if IS_POSTGRES:
+        if psycopg is None:
+            raise RuntimeError("psycopg[binary] não instalado para conexão PostgreSQL.")
+        conn: Any = _PgConnWrapper(psycopg.connect(DATABASE_URL, row_factory=dict_row))
+    else:
+        conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+        conn.row_factory = sqlite3.Row
     try:
         yield conn
         conn.commit()
@@ -42,12 +105,13 @@ def init_db() -> None:
     ensure_dirs()
     with get_db() as conn:
         cursor = conn.cursor()
+        pk = "SERIAL PRIMARY KEY" if IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
 
         # Users table for Authentication & Access Control
         cursor.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk},
                 username TEXT NOT NULL UNIQUE,
                 full_name TEXT NOT NULL,
                 role TEXT NOT NULL DEFAULT 'admin',
@@ -60,9 +124,9 @@ def init_db() -> None:
         )
 
         cursor.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS hosts (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk},
                 name TEXT NOT NULL,
                 role TEXT NOT NULL DEFAULT 'production',
                 hostname TEXT NOT NULL,
@@ -86,16 +150,16 @@ def init_db() -> None:
         )
 
         cursor.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS executions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk},
                 job_type TEXT NOT NULL,
                 job_title TEXT NOT NULL,
                 source_host_id INTEGER,
                 target_host_id INTEGER,
                 source_host_name TEXT,
                 target_host_name TEXT,
-                parameters_json TEXT NOT NULL DEFAULT '{}',
+                parameters_json TEXT NOT NULL DEFAULT '{{}}',
                 command_preview TEXT DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'running',
                 started_at TEXT NOT NULL,
@@ -108,15 +172,18 @@ def init_db() -> None:
             """
         )
 
-        cursor.execute("PRAGMA table_info(executions)")
-        existing_cols = {row["name"] for row in cursor.fetchall()}
-        if "artifact_file" not in existing_cols:
-            cursor.execute("ALTER TABLE executions ADD COLUMN artifact_file TEXT DEFAULT ''")
+        if IS_POSTGRES:
+            cursor.execute("ALTER TABLE executions ADD COLUMN IF NOT EXISTS artifact_file TEXT DEFAULT ''")
+        else:
+            cursor.execute("PRAGMA table_info(executions)")
+            existing_cols = {row["name"] for row in cursor.fetchall()}
+            if "artifact_file" not in existing_cols:
+                cursor.execute("ALTER TABLE executions ADD COLUMN artifact_file TEXT DEFAULT ''")
 
         cursor.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS schedules (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk},
                 name TEXT NOT NULL,
                 cron_expr TEXT NOT NULL DEFAULT '0 22 * * *',
                 prod_host_id INTEGER NOT NULL,
@@ -135,18 +202,22 @@ def init_db() -> None:
             """
         )
 
-        cursor.execute("PRAGMA table_info(schedules)")
-        sched_cols = {row["name"] for row in cursor.fetchall()}
-        if "compression_location" not in sched_cols:
-            cursor.execute("ALTER TABLE schedules ADD COLUMN compression_location TEXT NOT NULL DEFAULT 'source'")
-        if "run_restore" not in sched_cols:
-            cursor.execute("ALTER TABLE schedules ADD COLUMN run_restore INTEGER NOT NULL DEFAULT 1")
+        if IS_POSTGRES:
+            cursor.execute("ALTER TABLE schedules ADD COLUMN IF NOT EXISTS compression_location TEXT NOT NULL DEFAULT 'source'")
+            cursor.execute("ALTER TABLE schedules ADD COLUMN IF NOT EXISTS run_restore INTEGER NOT NULL DEFAULT 1")
+        else:
+            cursor.execute("PRAGMA table_info(schedules)")
+            sched_cols = {row["name"] for row in cursor.fetchall()}
+            if "compression_location" not in sched_cols:
+                cursor.execute("ALTER TABLE schedules ADD COLUMN compression_location TEXT NOT NULL DEFAULT 'source'")
+            if "run_restore" not in sched_cols:
+                cursor.execute("ALTER TABLE schedules ADD COLUMN run_restore INTEGER NOT NULL DEFAULT 1")
 
         # Time-series telemetry history table for Temporal Charts (TV NOC Wallboard)
         cursor.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS telemetry_samples (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk},
                 host_id INTEGER NOT NULL,
                 sampled_at TEXT NOT NULL,
                 time_label TEXT NOT NULL,
@@ -163,9 +234,9 @@ def init_db() -> None:
 
         # Daily 24h Database Intelligence Reports table (HTML + Structured Metrics)
         cursor.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS daily_reports (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk},
                 host_id INTEGER NOT NULL,
                 host_name TEXT NOT NULL,
                 report_date TEXT NOT NULL,
