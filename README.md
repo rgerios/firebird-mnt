@@ -17,19 +17,24 @@ O **Firebird Command Center** é a central de comando, telemetria temporal e aut
 
 ---
 
-## Destaques da Arquitetura v2.0
+## Destaques da Arquitetura v2.1 (3 Camadas)
 
-1. **HTTPS Nativo com Certificado Autoassinado Automático (`:8443`):**
-   - No primeiro boot, o container gera automaticamente um par de certificados X.509 (`cert.pem` e `key.pem` válidos por 10 anos com SAN para o IP do host e `localhost`) e sobe o servidor criptografado em **`https://<IP>:8443`** (mantendo também a porta `:8000` disponível).
-2. **Perfis de Acesso (`admin` vs `firebird-ro` para TV da Sala NOC):**
-   - **`admin` (Administrador Total / DBA):** Acesso completo para gerenciar servidores, disparar backups quentes, restores de homologação, rotinas de manutenção e Laboratório Offline.
-   - **`firebird-ro` (Somente Leitura / Modo TV Sala NOC):** Conta bloqueada no backend (`HTTP 403` para qualquer escrita ou disparo de job) que ativa automaticamente o **Modo TV NOC** na interface — ocultando formulários operacionais, ativando o relógio digital de parede e atualizando os **Gráficos Temporais** automaticamente a cada **10 segundos** para exibição contínua na TV da sala de TI.
-3. **Gráficos Temporais no Decorrer do Tempo (Time-Series Telemetry):**
-   - Armazena amostras históricas no SQLite (`telemetry_samples`) e plota em tempo real a evolução de:
-     - **Memória RSS do Processo Firebird (MB) & Carga de CPU (%) no tempo**
-     - **Sessões ERP Ativas na Porta `3050` & Taxa de I/O de Disco (MB/s) no tempo**
-     - **Gap de Transações (`Next - OAT` / `OAT - OIT`) & Latência SSH (ms) no tempo**
-   - Monitora em tempo real os **5 Serviços Críticos do Ecossistema Firebird**: `Firebird Engine`, **`Biblioteca UDF rfunc (/opt/firebird/UDF/rfunc.so)`**, `Firebird Guardian (fbguard)`, `Socket GDS_DB (Porta 3050/TCP)` e `SSD fstrim.timer / noatime`.
+1. **Separação em 3 Containers Independentes (`docker-compose.yml`):**
+   - **`frontend` (`nginx:alpine`):** serve assets estáticos (`/css`, `/js`, `/assets`, `/favicon.ico`) e faz proxy reverso de `/`, `/api/` e `/ws/` (WebSocket) para o backend na porta `:8000`.
+   - **`backend` (`python:3.12-slim` + FastAPI):** orquestra SSH/SFTP, telemetria, agendamentos 24/7, relatórios HTML e SQL Utils.
+   - **`db` (`postgres:16-alpine`):** banco PostgreSQL persistente em volume nomeado (`pg_data`), garantindo que atualizações no frontend ou backend nunca apaguem o histórico.
+2. **Offload de Compressão na Máquina da Aplicação & Agendamentos 24/7:**
+   - Permite puxar o stream `gbak -b -g ... stdout` da produção sem consumir CPU de compressão no banco ativo, comprimir na máquina da aplicação (`middle_stream` ou `middle_staged`) e enviar ao destino final.
+   - Agendamentos por Cron executam em background mesmo sem operador logado.
+3. **Aba `Reports (00:00)` & Aba `SQL Utils (Read-Only)`:**
+   - **Reports (00:00):** gera automaticamente à meia-noite um relatório `.html` standalone (com download) contendo movimentação de tabelas, resumo de backups das últimas 24h e **gráficos SVG inline** com os picos do dia.
+   - **SQL Utils:** presets de troubleshooting (`MON$TRANSACTIONS`, `MON$STATEMENTS`, `MON$ATTACHMENTS`, `MON$TABLE_STATS`, `MON$MEMORY_USAGE`, `MON$DATABASE`) e SQL livre travado em `SET TRANSACTION READ ONLY`.
+   - **Documentação integrada:** `/help.html` (prós/contras e dimensionamento) e `/dash.html` (como interpretar cada card).
+4. **Perfis de Acesso (`admin` vs `firebird-ro` para TV da Sala NOC):**
+   - **`admin` (Administrador Total / DBA):** Acesso completo para gerenciar servidores, backups, agendamentos, SQL Utils e laboratório offline.
+   - **`firebird-ro` (Somente Leitura / Modo TV Sala NOC):** Conta bloqueada no backend (`HTTP 403` para escrita) que ativa o **Modo TV NOC** com auto-refresh a cada **10 segundos**.
+5. **Gráficos Temporais (48h de Histórico) & Serviços Críticos:**
+   - Monitora Memória RSS do Firebird, CPU (%), Sessões Porta `3050`, I/O de Disco, Gap `Next - OAT`, Latência SSH e os 5 serviços críticos (`Firebird Engine`, `rfunc` / `rfunc.so`, `fbguard`, `Porta 3050`, `fstrim.timer`).
 
 ---
 
@@ -56,15 +61,14 @@ O **Firebird Command Center** é a central de comando, telemetria temporal e aut
 
 ---
 
-## Como Fazer o Deploy em Docker no Linux (1 Comando)
+## Como Fazer o Deploy em Docker no Linux
 
 No servidor Linux ou container Proxmox com Docker instalado:
 
 ```bash
 git clone git@github.com:rgerios/firebird-mnt.git
 cd firebird-mnt
-chmod +x deploy/docker-deploy.sh
-./deploy/docker-deploy.sh
+docker compose up -d --build
 ```
 
 ### URLs e Credenciais Iniciais
