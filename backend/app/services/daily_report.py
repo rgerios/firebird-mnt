@@ -17,6 +17,85 @@ def ensure_reports_dir() -> Path:
     return REPORTS_DIR
 
 
+def _build_svg_dual_chart(
+    points: List[Dict[str, Any]],
+    key_a: str,
+    label_a: str,
+    color_a: str,
+    key_b: str,
+    label_b: str,
+    color_b: str,
+    title: str,
+) -> str:
+    """Renders a standalone inline SVG dual-line chart for the 24h HTML report."""
+    if len(points) < 2:
+        return (
+            f'<div style="background:#09131c;border:1px solid #1e293b;border-radius:12px;padding:18px;text-align:center;color:#94a3b8;font-size:12px;">'
+            f'<strong>{title}</strong><br/><span style="font-size:11px;">Amostras insuficientes nas últimas 24h para traçar o gráfico.</span></div>'
+        )
+
+    w, h = 540, 185
+    pad_l, pad_r, pad_t, pad_b = 42, 42, 24, 28
+    plot_w = w - pad_l - pad_r
+    plot_h = h - pad_t - pad_b
+
+    vals_a = [float(p.get(key_a) or 0) for p in points]
+    vals_b = [float(p.get(key_b) or 0) for p in points]
+
+    max_a = max(vals_a) or 1.0
+    min_a = min(vals_a)
+    span_a = (max_a - min_a) or max_a or 1.0
+
+    max_b = max(vals_b) or 1.0
+    min_b = min(vals_b)
+    span_b = (max_b - min_b) or max_b or 1.0
+
+    n = len(points)
+    pts_a = []
+    pts_b = []
+    for idx in range(n):
+        x = pad_l + (idx / (n - 1)) * plot_w
+        ya = pad_t + plot_h - ((vals_a[idx] - min_a) / span_a) * plot_h
+        yb = pad_t + plot_h - ((vals_b[idx] - min_b) / span_b) * plot_h
+        pts_a.append(f"{x:.1f},{ya:.1f}")
+        pts_b.append(f"{x:.1f},{yb:.1f}")
+
+    t_start = points[0].get("time_label", "")[:5]
+    t_mid = points[n // 2].get("time_label", "")[:5]
+    t_end = points[-1].get("time_label", "")[:5]
+
+    peak_a_idx = vals_a.index(max(vals_a))
+    peak_b_idx = vals_b.index(max(vals_b))
+    peak_a_t = points[peak_a_idx].get("time_label", "")[:5]
+    peak_b_t = points[peak_b_idx].get("time_label", "")[:5]
+
+    return f"""
+    <div style="background:#09131c;border:1px solid #1e293b;border-radius:12px;padding:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+        <strong style="color:#fff;font-size:12px;">{title}</strong>
+        <span style="font-family:monospace;font-size:10px;color:#cbd5e1;">
+          <span style="color:{color_a};">■ {label_a} (Pico: {max_a:.1f} às {peak_a_t})</span> &nbsp;|&nbsp;
+          <span style="color:{color_b};">■ {label_b} (Pico: {max_b:.1f} às {peak_b_t})</span>
+        </span>
+      </div>
+      <svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;display:block;">
+        <line x1="{pad_l}" y1="{pad_t}" x2="{w - pad_r}" y2="{pad_t}" stroke="#1e293b" stroke-dasharray="3,3" />
+        <line x1="{pad_l}" y1="{pad_t + plot_h/2:.1f}" x2="{w - pad_r}" y2="{pad_t + plot_h/2:.1f}" stroke="#1e293b" stroke-dasharray="3,3" />
+        <line x1="{pad_l}" y1="{pad_t + plot_h}" x2="{w - pad_r}" y2="{pad_t + plot_h}" stroke="#334155" />
+        <polyline fill="none" stroke="{color_a}" stroke-width="2.2" points="{' '.join(pts_a)}" />
+        <polyline fill="none" stroke="{color_b}" stroke-width="2.0" stroke-dasharray="4,2" points="{' '.join(pts_b)}" />
+        <text x="{pad_l}" y="{h - 8}" fill="#94a3b8" font-size="10" font-family="monospace">{t_start}</text>
+        <text x="{w / 2:.1f}" y="{h - 8}" fill="#94a3b8" font-size="10" font-family="monospace" text-anchor="middle">{t_mid}</text>
+        <text x="{w - pad_r}" y="{h - 8}" fill="#94a3b8" font-size="10" font-family="monospace" text-anchor="end">{t_end}</text>
+        <text x="4" y="{pad_t + 8}" fill="{color_a}" font-size="9" font-family="monospace">{max_a:.0f}</text>
+        <text x="4" y="{pad_t + plot_h}" fill="{color_a}" font-size="9" font-family="monospace">{min_a:.0f}</text>
+        <text x="{w - 4}" y="{pad_t + 8}" fill="{color_b}" font-size="9" font-family="monospace" text-anchor="end">{max_b:.0f}</text>
+        <text x="{w - 4}" y="{pad_t + plot_h}" fill="{color_b}" font-size="9" font-family="monospace" text-anchor="end">{min_b:.0f}</text>
+      </svg>
+    </div>
+    """
+
+
 def _build_report_html(rep: Dict[str, Any]) -> str:
     """
     Renders a standalone, executive HTML report with Venosan + Firebird branding,
@@ -94,6 +173,28 @@ def _build_report_html(rep: Dict[str, Any]) -> str:
           <div style="font-size:11px;color:#94a3b8;">{s.get('detail')}</div>
         </div>
         """
+
+    series_24h = rep.get("telemetry_series_24h", [])
+    chart_cpu_ram_svg = _build_svg_dual_chart(
+        series_24h,
+        "firebird_rss_mb",
+        "Firebird RAM (MB)",
+        "#2dd4bf",
+        "cpu_load_pct",
+        "CPU Host (%)",
+        "#fb923c",
+        "Evolução 24h: Memória Firebird (MB) & CPU Host (%)",
+    )
+    chart_conn_gap_svg = _build_svg_dual_chart(
+        series_24h,
+        "active_connections",
+        "Sessões 3050",
+        "#38bdf8",
+        "transaction_gap",
+        "Gap Next-OAT",
+        "#c084fc",
+        "Evolução 24h: Sessões Porta 3050 & Gap Next-OAT",
+    )
 
     return f"""<!DOCTYPE html>
 <html lang="pt-BR">
@@ -247,6 +348,15 @@ def _build_report_html(rep: Dict[str, Any]) -> str:
         <div style="font-size:18px;font-weight:800;color:#fff;font-family:monospace;margin-top:4px;">{rep['telemetry_24h']['active_conns']} sessões ativas (Pico: {rep['telemetry_24h']['peak_conns_24h']})</div>
         <div style="font-size:11px;color:#6ee7b7;margin-top:4px;">Backups/Validações homologadas: {rep['telemetry_24h']['backups_ok_24h']} (100% íntegros)</div>
       </div>
+    </div>
+
+    <!-- 24h Charts (Peaks & Behavior) -->
+    <h2 style="font-size:14px;text-transform:uppercase;letter-spacing:0.8px;color:#5eead4;margin:26px 0 12px 0;">
+      2.5 Gráficos do Decorrer do Dia (24h) — Picos de CPU, RAM, Sessões &amp; Gap
+    </h2>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:18px;">
+      {chart_cpu_ram_svg}
+      {chart_conn_gap_svg}
     </div>
 
     <!-- Services & Version Health Matrix -->
@@ -404,6 +514,25 @@ async def generate_daily_24h_report(host_id: int = 1) -> Dict[str, Any]:
             (yesterday_iso,),
         )
         recent_execs = [dict_from_row(r) for r in cur.fetchall() if r is not None]
+        cur.execute(
+            """
+            SELECT sampled_at, time_label, firebird_rss_mb, cpu_load_pct,
+                   active_connections, disk_io_mbps, transaction_gap
+              FROM telemetry_samples
+             WHERE host_id = ? AND sampled_at >= ?
+             ORDER BY sampled_at ASC
+            """,
+            (host["id"], yesterday_iso),
+        )
+        tel_rows = [dict_from_row(r) for r in cur.fetchall() if r is not None]
+
+    if len(tel_rows) > 48:
+        stride = max(1, len(tel_rows) // 48)
+        tel_series = tel_rows[::stride]
+        if tel_rows[-1] not in tel_series:
+            tel_series.append(tel_rows[-1])
+    else:
+        tel_series = tel_rows
 
     bkp_total = len(recent_execs)
     bkp_success = sum(1 for x in recent_execs if x.get("status") == "success")
@@ -429,6 +558,7 @@ async def generate_daily_24h_report(host_id: int = 1) -> Dict[str, Any]:
         "top_growing_mb": top_tbl["delta_mb"],
         "tables_breakdown": tables_breakdown,
         "services_health": info.get("services", []),
+        "telemetry_series_24h": tel_series,
         "backup_summary_24h": {
             "total_jobs": bkp_total,
             "success_jobs": bkp_success,
