@@ -257,7 +257,6 @@ function selectMainTab(tab) {
 
 function updateEmptyTelemetryState() {
   const hasHosts = hostsState.length > 0;
-  const isDemo = hostsState.some((h) => h.is_simulated);
   const onDashboard = document.getElementById("tab-panel-reports")?.classList.contains("hidden");
 
   const telSec = document.getElementById("telemetry-section");
@@ -267,35 +266,12 @@ function updateEmptyTelemetryState() {
     if (telEmpty) telEmpty.classList.toggle("hidden", hasHosts);
   }
 
-  const demoBtn = document.getElementById("btn-demo-mode");
-  const demoPill = document.getElementById("demo-active-pill");
-  if (demoBtn) {
-    demoBtn.innerHTML = isDemo ? `<span>🎭 Sair da Demonstração</span>` : `<span>🎭 Demonstração</span>`;
-    demoBtn.className = isDemo
-      ? "ro-hide-btn px-3 py-2 rounded-xl bg-violet-500 text-white border border-violet-300 text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-violet-500/25 transition"
-      : "ro-hide-btn px-3 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/30 text-violet-200 border border-violet-400/35 text-xs font-semibold flex items-center gap-1.5 transition";
-  }
-  if (demoPill) demoPill.classList.toggle("hidden", !isDemo);
-
   if (!hasHosts) {
     const ramEl = document.getElementById("stat-fb-ram");
     const connEl = document.getElementById("stat-fb-conns");
     if (ramEl) ramEl.textContent = "--";
     if (connEl) connEl.textContent = "Aguardando servidor real";
     currentTelemetryHostId = null;
-  }
-}
-
-async function toggleDemoMode() {
-  const isDemo = hostsState.some((h) => h.is_simulated);
-  const endpoint = isDemo ? "/api/demo/disable" : "/api/demo/enable";
-  const res = await fetch(endpoint, { method: "POST" });
-  if (res.ok) {
-    currentTelemetryHostId = null;
-    await refreshAllData();
-    await loadHostTelemetry();
-  } else {
-    alert("Não foi possível alternar o Modo Demonstração.");
   }
 }
 
@@ -358,14 +334,11 @@ function renderHostsGrid() {
       <div class="col-span-2 p-8 text-center rounded-xl border border-dashed border-slate-700 bg-slate-950/60 space-y-3">
         <p class="text-sm font-bold text-white">Nenhum servidor cadastrado</p>
         <p class="text-xs text-slate-400 max-w-md mx-auto">
-          Cadastre um servidor Firebird real para iniciar a telemetria e os backups, ou ative o Modo Demonstração com dados fictícios.
+          Cadastre um servidor Firebird real para iniciar a telemetria e os backups.
         </p>
         <div class="flex flex-wrap items-center justify-center gap-2.5 pt-1">
           <button onclick="openHostModal()" class="px-4 py-2 rounded-xl bg-[#00a896] hover:bg-teal-500 text-slate-950 font-bold text-xs transition">
             + Cadastrar Servidor Real
-          </button>
-          <button onclick="toggleDemoMode()" class="px-4 py-2 rounded-xl bg-violet-500/20 hover:bg-violet-500/35 text-violet-200 border border-violet-400/40 font-semibold text-xs transition">
-            🎭 Ativar Modo Demonstração
           </button>
         </div>
       </div>`;

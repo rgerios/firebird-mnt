@@ -76,13 +76,6 @@
           <span>📊 Entender Métricas</span>
         </a>
 
-        <!-- Toggle Demo Mode (Dados Fictícios) -->
-        <button onclick="toggleDemoMode()" id="btn-demo-mode"
-          class="ro-hide-btn px-3 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/30 text-violet-200 border border-violet-400/35 text-xs font-semibold flex items-center gap-1.5 transition"
-          title="Ativar/Desativar Modo Demonstração com servidores e métricas fictícias">
-          <span>🎭 Demonstração</span>
-        </button>
-
         <!-- Toggle TV / NOC Wallboard Mode -->
         <button onclick="toggleTvNocMode()" id="btn-tv-mode"
           class="px-3 py-2 rounded-xl bg-sky-400/15 hover:bg-sky-400/25 text-sky-100 border border-sky-300/30 text-xs font-semibold flex items-center gap-1.5 transition"
@@ -142,9 +135,7 @@
           <span>🛠️ SQL Utils (Read-Only)</span>
         </button>
       </div>
-      <span id="demo-active-pill" class="hidden px-3 py-1 rounded-full bg-violet-500/20 text-violet-200 border border-violet-400/40 text-[11px] font-mono-code font-bold">
-        🎭 MODO DEMONSTRAÇÃO ATIVO (DADOS FICTÍCIOS)
-      </span>
+      <span id="demo-active-pill" class="hidden"></span>
     </div>
 
     <!-- Top KPI Summary Row (Venosan Pastel Cards) -->
@@ -244,7 +235,7 @@
     <section id="telemetry-empty-state" class="main-dashboard-block pastel-panel rounded-2xl p-8 text-center space-y-3">
       <p class="text-sm font-bold text-white">Nenhuma métrica exibida ainda</p>
       <p class="text-xs text-slate-400 max-w-xl mx-auto">
-        O painel inicia zerado para não misturar dados fictícios com seu ambiente real. Cadastre um servidor Firebird real acima ou clique em <strong>🎭 Demonstração</strong> para testar com dados simulados.
+        Cadastre um servidor Firebird real acima para iniciar a coleta de métricas e telemetria.
       </p>
     </section>
 
@@ -1789,7 +1780,7 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=20261127-3"></script>
+  <script src="/js/app.js?v=20261129-1"></script>
 </body>
 
 </html>

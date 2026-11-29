@@ -234,8 +234,20 @@ def init_db() -> None:
                 (hash_password(ro_pass), ts),
             )
 
-        # Fresh installations start with 0 hosts and 0 schedules.
-        # Simulated demo servers can be loaded on-demand via POST /api/demo/enable.
+        # Clean up any legacy simulated hosts and fake demo reports on startup
+        cursor.execute("SELECT id FROM hosts WHERE is_simulated = 1")
+        sim_ids = [r["id"] for r in cursor.fetchall()]
+        if sim_ids:
+            placeholders = ",".join("?" for _ in sim_ids)
+            cursor.execute(f"DELETE FROM telemetry_samples WHERE host_id IN ({placeholders})", sim_ids)
+            cursor.execute(f"DELETE FROM table_snapshots WHERE host_id IN ({placeholders})", sim_ids)
+            cursor.execute(f"DELETE FROM daily_reports WHERE host_id IN ({placeholders})", sim_ids)
+            cursor.execute(
+                f"DELETE FROM schedules WHERE prod_host_id IN ({placeholders}) OR test_host_id IN ({placeholders})",
+                sim_ids + sim_ids,
+            )
+            cursor.execute(f"DELETE FROM hosts WHERE id IN ({placeholders})", sim_ids)
+        cursor.execute("DELETE FROM daily_reports WHERE summary_json LIKE '%MOVIMENTO_ESTOQUE%'")
 
 
 def dict_from_row(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
